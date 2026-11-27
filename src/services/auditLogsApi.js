@@ -23,16 +23,24 @@ export function formatAuditDate(value) {
     hour: 'numeric', minute: '2-digit' }).format(date);
 }
 
-export function createAuditLogs(requestAdmin, api = auditLogsApi) {
+export function createAuditLogs(requestAdmin, api = auditLogsApi, print = () => window.print()) {
   const readGate = createReadGate();
   let state = { hasLoaded: false, data: [], modules: [], search: '', module: '', month: '', page: 1, loading: true, errorStatus: undefined, error: '',
     pagination: { currentPage: 1, lastPage: 1, perPage: 20, total: 0 } };
   let version = 0;
+  let loadedVersion = -1;
   const listeners = new Set();
   const update = (patch) => { state = { ...state, ...patch }; listeners.forEach((notify) => notify()); };
+  const canPrint = () => state.hasLoaded && !state.loading && !state.error && loadedVersion === version;
   const model = {
     getSnapshot: () => state,
     subscribe(notify) { listeners.add(notify); return () => listeners.delete(notify); },
+    canPrint,
+    print() {
+      if (!canPrint()) return false;
+      print();
+      return true;
+    },
     async load(patch = {}) {
       const ticket = readGate.start(JSON.stringify({ search: state.search, module: state.module, month: state.month, page: state.page, ...patch }));
       if (!ticket) return;
@@ -41,8 +49,11 @@ export function createAuditLogs(requestAdmin, api = auditLogsApi) {
       update({ ...filters, loading: true, errorStatus: undefined, error: '' });
       try {
         const result = await requestAdmin((token) => api.list(token, filters));
-        if (current === version) update({ data: result.data, modules: result.modules,
-          pagination: result.pagination, page: result.pagination.currentPage, loading: false, hasLoaded: true });
+        if (current === version) {
+          loadedVersion = current;
+          update({ data: result.data, modules: result.modules,
+            pagination: result.pagination, page: result.pagination.currentPage, loading: false, hasLoaded: true });
+        }
       } catch (error) {
         if (current === version) update({ loading: false, errorStatus: error.status, error: error.message });
       }

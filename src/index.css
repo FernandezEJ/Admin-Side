@@ -139,3 +139,28 @@ button, a, input, select, textarea { touch-action: manipulation; }
   main .fixed > div { max-height: 90dvh; overflow-y: auto; }
   main .flex.gap-5, main .flex.gap-7 { flex-wrap: wrap; }
 }
+
+@media print {
+  .audit-logs-page { display: block; min-height: 0; background: white; color: black; }
+  .audit-logs-page > :not(main),
+  .audit-logs-page .audit-print-hidden { display: none !important; }
+  .audit-logs-page main > div { padding: 0; }
+  .audit-logs-page .audit-print-heading { display: block !important; margin-bottom: 5mm; font-size: 9pt; overflow-wrap: anywhere; }
+  .audit-logs-page .audit-print-heading h1 { font-size: 16pt; margin-bottom: 2mm; }
+  .audit-logs-page .audit-log-records { border: 0; border-radius: 0; background: white; }
+  .audit-logs-page .overflow-hidden,
+  .audit-logs-page .overflow-x-auto { overflow: visible; }
+  .audit-logs-page table { width: 100%; min-width: 0; table-layout: fixed; }
+  .audit-logs-page thead { display: table-header-group; }
+  .audit-logs-page tr { break-inside: auto; page-break-inside: auto; }
+  .audit-logs-page th,
+  .audit-logs-page td { max-width: none; padding: 2mm; font-size: 8.5pt; line-height: 1.35; vertical-align: top; overflow-wrap: anywhere; }
+  .audit-logs-page th:nth-child(1) { width: 17%; }
+  .audit-logs-page th:nth-child(2) { width: 16%; }
+  .audit-logs-page th:nth-child(3) { width: 18%; }
+  .audit-logs-page th:nth-child(4) { width: 13%; }
+  .audit-logs-page th:nth-child(5) { width: 36%; }
+  .audit-logs-page.audit-print-unavailable .audit-log-records,
+  .audit-logs-page.audit-print-unavailable .audit-print-heading { display: none !important; }
+  .audit-logs-page.audit-print-unavailable .audit-print-status { display: block !important; }
+}

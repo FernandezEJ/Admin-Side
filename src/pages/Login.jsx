@@ -79,8 +79,8 @@ function Login() {
 
               <input
                 id="email"
-                name="number"
-                type="number"
+                name="email"
+                type="email"
                 placeholder="Enter your email"
                 autoComplete="email"
                 value={email}

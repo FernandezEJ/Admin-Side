@@ -92,7 +92,7 @@ export async function checkAdminManagement(server) {
       { id: 1, actorName: nameRecord.name, actorRole: 'admin' },
       { id: 2, actorName: 'Super F.. Cruz', actorRole: 'super_admin' },
       { id: 3, actorName: 'Donor F Cruz', actorRole: 'donor' },
-    ], modules: [], search: '', module: '', month: '', pagination: { total: 3, currentPage: 1, lastPage: 1 }, loading: false, error: '', model: {} } });
+    ], modules: [], search: '', module: '', month: '', pagination: { total: 3, currentPage: 1, lastPage: 1 }, loading: false, error: '', model: { canPrint: () => true } } });
     assert.ok(auditMarkup.includes('Suffer F. Cruz') && auditMarkup.includes('Super F. Cruz'));
     assert.ok(auditMarkup.includes('Donor F. Cruz'), 'Donor actors share the display-only initial formatting');
     let submittedName;

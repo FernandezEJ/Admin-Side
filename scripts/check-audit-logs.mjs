@@ -42,13 +42,28 @@ export async function checkAuditLogs(server) {
   try {
     const source = readFileSync('src/pages/AuditLogs.jsx', 'utf8');
     assert.ok(!source.includes('mockAuditLogs') && !source.includes('data/adminManagement'));
-    const model = createAuditLogs((operation) => operation('audit-token'));
+    let prints = 0;
+    const model = createAuditLogs((operation) => operation('audit-token'), undefined, () => { prints++; });
     const remote = () => ({ ...model.getSnapshot(), model });
+    const descendants = (node) => React.isValidElement(node)
+      ? [node, ...React.Children.toArray(node.props.children).flatMap(descendants)] : [];
+    const printButton = () => descendants(AuditLogsView({ remote: remote() }))
+      .find(node => node.type === 'button' && React.Children.toArray(node.props.children).includes('Print / Save Logs'));
+    assert.equal(model.canPrint(), false);
+    assert.equal(printButton().props.disabled, true);
+    assert.equal(model.print(), false);
+    assert.equal(prints, 0);
     let html = render(remote());
     assert.ok(html.includes('Loading page') && !html.includes('Alice Reviewer') && !html.includes('No audit logs found'));
     await model.load();
     assert.equal(calls.at(-1).searchParams.get('page'), '1');
     assert.deepEqual(model.getSnapshot().data, first.data);
+    assert.equal(model.canPrint(), true);
+    assert.equal(printButton().props.disabled, false);
+    const requestsBeforePrint = calls.length;
+    printButton().props.onClick();
+    assert.equal(prints, 1, 'The actual button opens the injected browser print dialog');
+    assert.equal(calls.length, requestsBeforePrint, 'Printing performs no additional API requests or mutations');
     html = render(remote());
     for (const label of ['Audit Logs', 'Search activity', 'All modules', 'All Months', 'September', 'Date &amp; Time', 'Admin', 'Action',
       'Module', 'Target / Details', 'Alice Reviewer', 'Verification needs revision', 'Unknown User', 'Unknown role', 'Unknown date',
@@ -57,6 +72,18 @@ export async function checkAuditLogs(server) {
     assert.ok(html.includes('&lt;script&gt;Review reason&lt;/script&gt;') && !html.includes('<script>Review reason'));
     assert.ok(html.includes('long-donation-review'.repeat(200)), 'Long details are not truncated or replaced');
     assert.ok(html.includes('[overflow-wrap:anywhere]') && html.includes('overflow-x-auto') && html.includes('min-w-[800px]'));
+    assert.ok(html.includes('LifeFlow Audit Logs') && html.includes('Print / Save Logs'));
+    assert.ok(html.includes('Print the current filtered page or save it as PDF.'));
+    assert.ok(html.includes('Current page 1 of 2 — 20 of 21 matching records. Other pages are not included.'));
+    assert.ok(html.includes('Search: All activity | Module: All modules | Month: All Months'));
+    const css = readFileSync('src/index.css', 'utf8');
+    const printCss = css.slice(css.indexOf('@media print'));
+    for (const rule of ['.audit-print-hidden { display: none !important;', '.audit-print-heading { display: block !important;',
+      '.audit-logs-page table { width: 100%; min-width: 0; table-layout: fixed;', 'thead { display: table-header-group;',
+      '.audit-logs-page tr { break-inside: auto; page-break-inside: auto;', '.audit-print-status { display: block !important;']) {
+      assert.ok(printCss.includes(rule), rule);
+    }
+    assert.ok(printCss.includes('.audit-logs-page.audit-print-unavailable .audit-log-records'), 'Browser Ctrl+P cannot print stale rows while a selected page is unavailable');
     const table = html.match(/<table\b[\s\S]*?<\/table>/)[0];
     assert.equal((table.match(/<th /g) ?? []).length, 5);
     assert.ok(!table.includes('<button') && !table.includes('<a ') && !table.includes('Delete') && !table.includes('Edit'));
@@ -78,6 +105,10 @@ export async function checkAuditLogs(server) {
     assert.equal(calls.length, count, 'Invalid page changes do not request data');
     reply = second;
     const next = model.setPage(2);
+    assert.equal(model.canPrint(), false);
+    assert.equal(model.print(), false);
+    assert.equal(printButton().props.disabled, true);
+    assert.equal(prints, 1, 'A loading page cannot open the print dialog with cached rows');
     assert.ok(!render(remote()).includes('Loading page') && render(remote()).includes('Alice Reviewer'), 'Keep previous audit page during refresh');
     await model.setPage(2);
     assert.equal(calls.length, count + 1, 'Pending pagination cannot be double-submitted');
@@ -86,6 +117,8 @@ export async function checkAuditLogs(server) {
     html = render(remote());
     assert.ok(html.includes('System') && html.includes('User #12') && html.includes('Initiator: Scheduler') && html.includes('Page 2 of 2'));
     assert.ok(!html.includes('Alice Reviewer'));
+    assert.ok(html.includes('Current page 2 of 2 — 1 of 21 matching records. Other pages are not included.'));
+    assert.equal(model.canPrint(), true);
     assert.ok(html.match(/<button[^>]*disabled=""[^>]*>Next<\/button>/));
 
     reply = filtered;
@@ -102,9 +135,13 @@ export async function checkAuditLogs(server) {
     html = render(remote());
     assert.ok(html.includes('Alice Reviewer') && !html.includes('Recorded Admin') && html.includes('1 of 1 records'));
     assert.ok(html.includes('value="09" selected=""') && !html.includes('type="month"'));
+    assert.ok(html.includes('Search: Alice &amp; review | Module: Verification | Month: September (all years)'));
+    assert.ok(html.includes('Current page 1 of 1 — 1 of 1 matching records. Other pages are not included.'));
+    assert.equal(model.canPrint(), true);
     reply = { ...first, data: [], pagination: { currentPage: 1, lastPage: 1, perPage: 20, total: 0 } };
     await model.load();
     assert.ok(render(remote()).includes('No audit logs match the selected filters'));
+    assert.equal(model.canPrint(), true, 'An empty, successfully loaded filtered page can be printed accurately');
     await model.setFilters({ search: '', module: '', month: '' });
     assert.ok(render(remote()).includes('No audit logs found') && !render(remote()).includes('No audit logs match'));
     assert.equal(calls.at(-1).searchParams.has('search'), false);
@@ -116,11 +153,16 @@ export async function checkAuditLogs(server) {
     html = render(remote());
     assert.ok(html.includes('Something went wrong on our side') && html.includes('Try again'));
     assert.ok(!html.includes('Private trace') && !html.includes('No audit logs found'));
+    assert.equal(model.canPrint(), false);
+    assert.equal(model.print(), false);
     status = 200; reply = first;
     await model.load();
     assert.equal(model.getSnapshot().error, '');
     assert.ok(render(remote()).includes('Alice Reviewer'));
+    assert.equal(model.canPrint(), true, 'Retry restores printing only after successful loading');
     model.dispose();
+    assert.equal(model.canPrint(), false);
+    assert.equal(model.print(), false, 'A disposed page cannot trigger printing');
 
     // An expired token logs out; a 403 refreshes the role used by the existing route guard.
     for (const denied of [401, 403]) {
@@ -137,6 +179,7 @@ export async function checkAuditLogs(server) {
       assert.equal(guarded.getSnapshot().loading, false);
       assert.equal(session.getSnapshot().isAuthenticated, denied === 403);
       assert.equal(session.getSnapshot().isSuperAdmin, false);
+      assert.equal(guarded.canPrint(), false, 'Expired or forbidden sessions cannot print');
       guarded.dispose();
     }
 
@@ -151,11 +194,13 @@ export async function checkAuditLogs(server) {
     assert.equal(race.getSnapshot().month, '10');
     assert.equal(race.getSnapshot().error, '');
     assert.equal(race.getSnapshot().data, first.data);
+    assert.equal(race.canPrint(), true, 'Stale responses cannot revoke the latest printable result');
     const disposed = race.load();
     race.dispose();
     pending[2].resolve(second);
     await disposed;
     assert.equal(race.getSnapshot().data, first.data);
-    console.log('Audit Logs checks passed: authenticated read-only transport, real rows, search/module/month query filters, pagination/reset/bounds, Manila dates, safe fallbacks/escaping, loading/retry/empty, role refresh and stale/disposed responses.');
+    assert.equal(race.canPrint(), false);
+    console.log('Audit Logs checks passed: guarded browser Print / Save for the current filtered page, print headings/filter/page scope, long-detail print rules, authenticated read-only transport, pagination, Manila dates, escaping, loading/retry/empty, role guards and stale/disposed responses.');
   } finally { globalThis.fetch = originalFetch; }
 }
