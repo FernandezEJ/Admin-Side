@@ -108,7 +108,8 @@ export async function checkPageStates(server) {
     pending = model.load();void model.load();assert.equal(reads, 1, `${factory} guards rapid read retries`);
     request.resolve(Object.values(replies)[0]);await pending;const cached = model.getSnapshot()[field];
     request = deferred();pending = model.load();request.reject(Object.assign(new Error('Unavailable'), { status: 503 }));await pending;
-    assert.equal(model.getSnapshot()[field], cached, `${factory} preserves cached data`);
+    assert.equal(model.getSnapshot()[field], factory === 'createSystemReports' ? null : cached,
+      `${factory} preserves cached data except reports, which clear potentially stale statistics`);
     assert.equal(model.getSnapshot().loading, false);
     assert.equal(model.getSnapshot()[factory === 'createDashboard' ? 'chartErrorStatus' : 'errorStatus'], 503);
     request = deferred();pending = model.load();model.dispose();const snapshot = model.getSnapshot();request.resolve(Object.values(replies)[0]);await pending;assert.equal(model.getSnapshot(), snapshot);

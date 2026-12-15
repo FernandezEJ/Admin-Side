@@ -76,7 +76,7 @@ export async function checkAssessmentCompatibility(server) {
       }
       assert.ok(donorSummary.includes('Total Donors') && donorSummary.includes('>11</span>'));
       assert.equal(html.split(note).length - 1, 1, 'Only one concise assessment note');
-      assert.ok(!html.includes('latest saved assessments') && !html.includes('historical questionnaire results'));
+      assert.ok(html.includes('latest saved assessments') && html.includes('historical questionnaire results'), 'System-generated Monthly Notes stay intact');
       assert.ok(html.includes('Blood Distribution counts completed donation events during the selected month. Synthetic report'), 'Other report notes remain intact');
     } else {
       const cards = html.match(/<section class="grid gap-[45] [\s\S]*?<\/section>/)[0];
