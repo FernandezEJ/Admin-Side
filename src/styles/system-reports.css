@@ -2,7 +2,18 @@
   display: none;
 }
 
+#monthly-report h1,
+.report-custom-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 @media print {
+  .system-reports-page dialog,
+  .system-reports-page dialog::backdrop {
+    display: none !important;
+  }
+
   .report-unavailable #monthly-report {
     display: none;
   }

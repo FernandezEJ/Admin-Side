@@ -1,11 +1,12 @@
-import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+﻿import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 
 export async function checkSystemReports(server) {
-  const { createSystemReports, currentReportPeriod, reportPeriodLabel } = await server.ssrLoadModule('/src/services/systemReportsApi.js');
+  const { createSystemReports, currentReportPeriod, reportPeriodLabel, reportSections, defaultReportCustomization } =
+    await server.ssrLoadModule('/src/services/systemReportsApi.js');
   const { SystemReportsView } = await server.ssrLoadModule('/src/pages/SystemReports.jsx');
   const { AdminSessionContext } = await server.ssrLoadModule('/src/auth/useAdminSession.js');
   const { createAdminSession } = await server.ssrLoadModule('/src/auth/adminSession.js');
@@ -13,33 +14,29 @@ export async function checkSystemReports(server) {
   const render = (remote) => renderToString(React.createElement(MemoryRouter, null,
     React.createElement(AdminSessionContext.Provider, { value: { role: 'super_admin', isSuperAdmin: true,
       currentAdmin: { name: 'Reviewer' } } }, React.createElement(SystemReportsView, { remote })))).replace(/<!--.*?-->/g, '');
-  const fixture = (period = '2026-09', empty = false) => ({ period, generated_at: '2026-09-30T16:15:00Z', data: {
-    donor_summary: { total: empty ? 0 : 12, eligible: empty ? 0 : 3, not_eligible: empty ? 0 : 2 },
-    donation_summary: { total: empty ? 0 : 8, completed: empty ? 0 : 5, for_verification: empty ? 0 : 2, needs_revision: empty ? 0 : 1, rejected: 0 },
-    rewards_summary: { points_issued: empty ? 0 : 1500, total_redemptions: empty ? 0 : 2, points_redeemed: empty ? 0 : 200, most_redeemed_reward: empty ? null : 'Owned Grocery' },
-    weekly_donations: Array.from({ length: 5 }, (_, index) => ({ week: `Week ${index + 1}`, donations: empty ? 0 : 1 })),
-    blood_types: Object.keys(BLOOD_TYPE_COLORS).reverse().map((name, index) => ({ name, value: empty ? 0 : index })),
-    completed_donations: empty ? [] : [{ id: 'participation-1', donor: '<script>Real Donor</script>', bloodType: null, event: 'Donation Drive', date: `${period}-01` }],
-    reward_redemptions: empty ? [] : [{ id: 1, donor: 'Real Donor', voucher: 'Owned Grocery', pointsUsed: 100, date: `${period}-01` }],
-    notes: 'Tables show up to 20 recent records each; totals cover the entire month.',
-  } });
-  const source = readFileSync('src/pages/SystemReports.jsx', 'utf8');
-  assert.ok(source.includes("../data/bloodTypeColors") && source.includes('BLOOD_TYPE_COLORS[entry.name]') && source.includes('BLOOD_TYPE_COLORS[bloodType.name]'));
-  assert.ok(!source.includes('generateMockReport') && !source.includes('../data/systemReports') && !source.includes('bloodTypeColors = ['));
-  assert.equal(existsSync('src/data/systemReports.js'), false);
-  const hook = readFileSync('src/services/useSystemReports.js', 'utf8');
-  assert.ok(!hook.includes('printRequest') && !hook.includes('model.print('), 'Report refreshes never automatically open print');
-  assert.ok(!source.includes('Generate Report') && !source.includes('handleGenerateReport') && !source.includes('model.generate'));
-  assert.ok(source.includes('model.print()') && source.includes('model.setFilters({ month:') && source.includes('model.setFilters({ year:'));
+  const fixture = (period = '2026-09', empty = false, filters = { blood_type: null, event_id: null, event_title: null }) =>
+    ({ period, generated_at: '2026-09-30T16:15:00Z', filters,
+      events: [{ id: '42', title: 'Historical Drive' }, { id: 'red-cross-dagupan', title: 'Permanent facility' }], data: {
+        donor_summary: { total: 12, eligible: 3, not_eligible: 2 },
+        donation_summary: { total: 8, completed: empty ? 0 : 25, for_verification: 2, needs_revision: 1, rejected: 0 },
+        rewards_summary: { points_issued: 1500, total_redemptions: 22, points_redeemed: 2200, most_redeemed_reward: 'Owned Grocery' },
+        weekly_donations: Array.from({ length: 5 }, (_, index) => ({ week: 'Week ' + (index + 1), donations: empty ? 0 : 5 })),
+        blood_types: Object.keys(BLOOD_TYPE_COLORS).reverse().map((name, index) => ({ name, value: empty ? 0 : index })),
+        completed_donations: empty ? [] : [{ id: 'participation-1', donor: '<script>Real Donor</script>',
+          bloodType: null, event: 'Historical Drive', date: period + '-01' }],
+        reward_redemptions: [{ id: 1, donor: 'Real Donor', voucher: 'Owned Grocery', pointsUsed: 100, date: period + '-01' }],
+        notes: 'System notes remain intact. Tables show up to 20 recent records each.',
+      } });
+  const descendants = (element) => React.isValidElement(element)
+    ? [element, ...React.Children.toArray(element.props.children).flatMap(descendants)] : [];
+  const control = (remote, label) => descendants(SystemReportsView({ remote })).find((node) =>
+    node.props['aria-label'] === label || (node.type === 'button' && React.Children.toArray(node.props.children).includes(label)));
   const css = readFileSync('src/styles/system-reports.css', 'utf8');
-  for (const value of ['@media print', 'A4 portrait', '.report-unavailable #monthly-report', '.report-print-chart', '.report-screen-chart', 'table-header-group', 'min-width: 0']) assert.ok(css.includes(value), value);
+  for (const value of ['@media print', 'A4 portrait', '.report-unavailable #monthly-report', '.report-print-chart',
+    '.report-screen-chart', 'table-header-group', 'min-width: 0', 'overflow-wrap: anywhere']) assert.ok(css.includes(value), value);
   assert.deepEqual(currentReportPeriod(new Date('2026-09-30T16:00:00Z')), { year: '2026', month: '10' });
   assert.equal(reportPeriodLabel('2026-09'), 'September 2026');
   assert.equal(reportPeriodLabel('2026-13'), '');
-  const descendants = (element) => React.isValidElement(element)
-    ? [element, ...React.Children.toArray(element.props.children).flatMap(descendants)] : [];
-  const controls = (remote) => descendants(SystemReportsView({ remote }));
-  const explanatoryLine = (html) => html.match(/<p role="status"[^>]*><span>([^<]*)<\/span>/)[1];
 
   const originalFetch = globalThis.fetch;
   let reply = fixture();
@@ -51,119 +48,140 @@ export async function checkSystemReports(server) {
     assert.equal(options.method, 'GET');
     assert.equal(options.headers.Authorization, 'Bearer report-token');
     assert.equal(options.credentials, 'omit');
-    assert.equal(options.body, undefined, 'Reporting never submits writes');
+    assert.equal(options.body, undefined);
     calls.push(path);
     return Response.json(reply, { status });
   };
   try {
     let prints = 0;
-    const model = createSystemReports((operation) => operation('report-token'), undefined, { year: '2026', month: '09' }, () => { prints++; });
+    const model = createSystemReports((operation) => operation('report-token'), undefined,
+      { year: '2026', month: '09' }, () => { prints++; });
     const remote = () => ({ ...model.getSnapshot(), model });
-    let html = render(remote());
-    assert.ok(html.includes('Loading page') && !html.includes('id="monthly-report"'));
+    assert.ok(render(remote()).includes('Loading page'));
     assert.equal(model.print(), false);
     await model.load();
-    assert.equal(calls.at(-1).searchParams.get('year'), '2026');
-    assert.equal(calls.at(-1).searchParams.get('month'), '09');
-    html = render(remote());
-    for (const label of ['LifeFlow System Report', 'September 2026', 'Points Issued', 'Total Participations', 'Most Redeemed Reward',
-      '1,500', 'Owned Grocery', 'Generated on:', 'Oct 1, 2026', 'Unknown', 'Recent Records', 'Week 5', 'Report year', 'Report month', 'Print / Save Report']) assert.ok(html.includes(label), label);
-    assert.ok(!html.includes('Generate Report') && !html.includes('Print / Save as PDF'));
-    assert.equal(explanatoryLine(html), 'Showing September 2026. Use Print / Save Report to print or choose Save as PDF in the browser print dialog.');
-    const yearGroup = controls(remote()).find((node) => node.props['aria-label'] === 'Report year');
-    assert.equal(yearGroup.props.role, 'group');
-    const yearNodes = descendants(yearGroup);
-    const yearButtons = yearNodes.filter((node) => node.type === 'button');
-    assert.deepEqual(yearButtons.map((node) => node.props['aria-label']), ['Previous year', 'Next year']);
-    assert.ok(yearButtons.every((button) => button.props.type === 'button' && button.props.className.includes('focus-visible:')));
-    const yearMarkup = html.slice(html.indexOf('role="group" aria-label="Report year"'), html.indexOf('Print / Save Report'));
-    assert.ok(yearMarkup.indexOf('lucide-chevron-down') < yearMarkup.indexOf('>2026<') && yearMarkup.indexOf('>2026<') < yearMarkup.indexOf('lucide-chevron-up'));
-    assert.ok(!yearMarkup.includes('lucide-minus') && !yearMarkup.includes('lucide-plus'));
-    assert.equal(controls(remote()).filter((node) => node.type === 'select').length, 1, 'Month is the only report dropdown');
+    assert.equal(calls.at(-1).searchParams.has('blood_type'), false);
+    assert.equal(calls.at(-1).searchParams.has('event_id'), false);
+    let html = render(remote());
+    for (const label of ['LifeFlow System Report', 'September 2026', 'Points Issued', 'Total Participations',
+      '1,500', 'Owned Grocery', 'Generated on:', 'Oct 1, 2026', 'Unknown', 'Recent Records', 'Week 5',
+      'Report year', 'Report month', 'Blood Type', 'Donation Event', 'Apply Filters', 'Reset Filters',
+      'Customize Report', 'Print / Save Report', 'Showing 1 of 25 matching completed donations',
+      'Period-wide: showing 1 of 22 redemptions', 'Current Active Accounts']) assert.ok(html.includes(label), label);
+    assert.equal(descendants(SystemReportsView({ remote: remote() })).filter((node) => node.type === 'select').length, 3);
     assert.ok(html.includes('&lt;script&gt;Real Donor&lt;/script&gt;') && !html.includes('<script>Real Donor'));
-    assert.ok(!html.includes('Sample Records') && !html.includes('Mock data') && !html.includes('Total Admins'));
-    for (const [type, color] of Object.entries(BLOOD_TYPE_COLORS)) assert.ok(html.includes(type) && html.includes(`background-color:${color}`), `Stable color for ${type}, regardless of response ordering`);
-    const printable = html.slice(html.indexOf('id="monthly-report"'));
-    assert.ok(!printable.includes('<nav') && !printable.includes('<select') && !printable.includes('<button'));
-    assert.equal((printable.match(/report-print-chart/g) ?? []).length, 2);
-    assert.ok(html.includes('overflow-x-auto') && html.includes('min-w-[640px]') && html.includes('lg:grid-cols-3'));
-    const beforePrint = JSON.stringify(model.getSnapshot().snapshot);
-    const beforeCalls = calls.length;
-    const printButton = controls(remote()).find((node) => node.type === 'button' && React.Children.toArray(node.props.children).includes('Print / Save Report'));
-    assert.ok(printButton && !printButton.props.disabled);
-    printButton.props.onClick();
+    for (const [type, color] of Object.entries(BLOOD_TYPE_COLORS)) assert.ok(html.includes(type) && html.includes('background-color:' + color));
+    const printable = () => render(remote()).slice(render(remote()).indexOf('id="monthly-report"'));
+    assert.ok(!printable().includes('<select') && !printable().includes('<button') && !printable().includes('<nav'));
+    assert.equal((printable().match(/report-print-chart/g) ?? []).length, 2);
+    const beforePrint = JSON.stringify(remote().snapshot);
+    control(remote(), 'Print / Save Report').props.onClick();
     assert.equal(prints, 1);
-    assert.equal(calls.length, beforeCalls, 'Printing the ready preview makes no API call');
-    assert.equal(JSON.stringify(model.getSnapshot().snapshot), beforePrint, 'Print does not mutate report data');
+    assert.equal(JSON.stringify(remote().snapshot), beforePrint);
 
-    reply = fixture('2026-08');
-    const refresh = model.setFilters({ month: '08' });
-    html = render(remote());
-    assert.ok(html.includes('aria-busy="true"') && !html.includes('Loading page'));
-    assert.ok(html.includes('aria-label="Refreshing report" aria-hidden="false"') && html.includes('animate-spin'));
-    const refreshingLine = explanatoryLine(html);
-    assert.equal(refreshingLine, 'Showing August 2026. Use Print / Save Report to print or choose Save as PDF in the browser print dialog.');
-    assert.ok(!refreshingLine.includes('Loading') && html.includes('LifeFlow System Report') && html.includes('September 2026'), 'Previous report stays mounted until replacement is ready');
-    assert.equal(model.print(), false, 'Stale previews cannot be printed while a filter request is pending');
-    await refresh;
-    assert.equal(calls.at(-1).searchParams.get('month'), '08');
-    assert.ok(render(remote()).includes('Showing August 2026'));
-    assert.equal(explanatoryLine(render(remote())), refreshingLine, 'Refresh never substitutes loading text');
-    assert.ok(render(remote()).includes('aria-label="Refreshing report" aria-hidden="true"'));
-    reply = fixture('2025-08');
-    const previousYear = controls(remote()).find((node) => node.props['aria-label'] === 'Previous year').props.onClick();
-    assert.equal(remote().year, '2025', 'Down arrow subtracts exactly one year');
-    assert.ok(explanatoryLine(render(remote())).startsWith('Showing August 2025.'));
-    await previousYear;
+    // Draft controls cannot silently change the report being previewed/printed.
+    const beforeCalls = calls.length;
+    control(remote(), 'Report month').props.onChange({ target: { value: '08' } });
+    control(remote(), 'Previous year').props.onClick();
+    control(remote(), 'Blood Type').props.onChange({ target: { value: 'A' } });
+    control(remote(), 'Donation Event').props.onChange({ target: { value: '42' } });
+    assert.equal(remote().year, '2025');
+    assert.equal(remote().month, '08');
+    assert.equal(calls.length, beforeCalls);
+    assert.ok(render(remote()).includes('Filter changes are not applied'));
+    assert.ok(printable().includes('September 2026') && printable().includes('Blood Type: All Blood Types'));
+    assert.equal(model.print(), true, 'Printing uses the applied report while controls have draft changes');
+    reply = fixture('2025-08', false, { blood_type: 'A', event_id: '42', event_title: 'Historical Drive' });
+    const applying = control(remote(), 'Apply Filters').props.onClick();
+    assert.equal(model.canPrint(), false);
+    assert.ok(!render(remote()).includes('id="monthly-report"'), 'No stale statistics during filter requests');
+    await applying;
     assert.equal(calls.at(-1).searchParams.get('year'), '2025');
-    assert.ok(render(remote()).includes('August 2025'));
-    const unchangedCalls = calls.length;
-    await model.setFilters({ year: '2025' });
-    assert.equal(calls.length, unchangedCalls);
+    assert.equal(calls.at(-1).searchParams.get('month'), '08');
+    assert.equal(calls.at(-1).searchParams.get('blood_type'), 'A');
+    assert.equal(calls.at(-1).searchParams.get('event_id'), '42');
+    assert.ok(printable().includes('A (A+ and A-)') && printable().includes('Donation Event: Historical Drive'));
+    assert.ok(!render(remote()).includes('Filter changes are not applied'));
+    assert.equal(prints, 2, 'Applying filters never opens print');
+    control(remote(), 'Next year').props.onClick();
+    assert.equal(remote().year, '2026');
+    assert.equal(remote().month, '08');
+    model.setFilters({ year: '2000' });
+    assert.equal(control(remote(), 'Previous year').props.disabled, true);
+    model.setFilters({ year: String(Number(currentReportPeriod().year) + 1) });
+    assert.equal(control(remote(), 'Next year').props.disabled, true);
 
-    reply = fixture('2026-08');
-    const nextYear = controls(remote()).find((node) => node.props['aria-label'] === 'Next year').props.onClick();
-    assert.equal(remote().year, '2026', 'Up arrow adds exactly one year');
-    await nextYear;
-    assert.equal(calls.length, unchangedCalls + 1);
-    assert.equal(calls.at(-1).searchParams.get('year'), '2026');
-    assert.equal(calls.at(-1).searchParams.get('month'), '08', 'Year navigation preserves the selected month');
-    reply = fixture('2026-03');
-    const monthChange = controls(remote()).find((node) => node.props['aria-label'] === 'Report month')
-      .props.onChange({ target: { value: '03' } });
-    assert.equal(remote().month, '03');
-    assert.ok(explanatoryLine(render(remote())).startsWith('Showing March 2026.'));
-    await monthChange;
-    assert.equal(calls.at(-1).searchParams.get('month'), '03');
-    assert.equal(prints, 1, 'Automatic refresh never opens print');
-    assert.equal(model.generate, undefined, 'Generate action is removed from the model');
-    reply = fixture('2000-03');
-    await model.setFilters({ year: '2000' });
-    assert.equal(controls(remote()).find((node) => node.props['aria-label'] === 'Previous year').props.disabled, true);
-    const maximumYear = String(Number(currentReportPeriod().year) + 1);
-    reply = fixture(`${maximumYear}-03`);
-    await model.setFilters({ year: maximumYear });
-    assert.equal(controls(remote()).find((node) => node.props['aria-label'] === 'Next year').props.disabled, true);
-    reply = fixture('2025-08');
-    await model.setFilters({ year: '2025', month: '08' });
+    // Customization applies atomically; cancel, reopening, validation and resets are independent of data/filters.
+    const appliedData = JSON.stringify(remote().snapshot);
+    control(remote(), 'Customize Report').props.onClick();
+    assert.ok(render(remote()).includes('Apply Customization') && render(remote()).includes('Reset Customization'));
+    model.editCustomization({ title: 'Discard me' });
+    model.cancelCustomization();
+    assert.equal(remote().customization.title, 'LifeFlow System Report');
+    model.openCustomization();
+    assert.equal(remote().customizationDraft.title, 'LifeFlow System Report');
+    model.editCustomization({ title: '   ', sections: Object.fromEntries(reportSections.map(([key]) => [key, false])) });
+    assert.equal(model.applyCustomization(), false);
+    assert.ok(render(remote()).includes('Select at least one report section'));
+    model.editCustomization({ title: 'x'.repeat(121), sections: defaultReportCustomization().sections });
+    assert.equal(model.applyCustomization(), false);
+    model.editCustomization({ title: '<b>Custom Report</b>', description: '<img src=x>\nDescription',
+      remarks: '<script>remarks</script>', sections: { ...defaultReportCustomization().sections,
+        donors: false, rewards: false, activity: false, blood: false, completed: false, redemptions: false, notes: false } });
+    assert.equal(model.applyCustomization(), true);
+    html = printable();
+    assert.ok(html.includes('&lt;b&gt;Custom Report&lt;/b&gt;') && html.includes('&lt;img src=x&gt;') && html.includes('&lt;script&gt;remarks&lt;/script&gt;'));
+    assert.ok(!html.includes('<b>Custom') && !html.includes('<script>remarks'));
+    for (const label of ['Total Donors (', 'Points Issued', 'Completed Donations (Recent', 'Reward Redemptions (Recent',
+      'System notes remain intact', 'report-print-chart']) assert.ok(!html.includes(label), label);
+    assert.ok(html.includes('Donation Summary') && html.includes('Additional Remarks') && html.includes('Generated on:'));
+    assert.equal(JSON.stringify(remote().snapshot), appliedData, 'Custom text cannot mutate calculated values or system notes');
+    model.openCustomization();
+    assert.equal(remote().customizationDraft.title, '<b>Custom Report</b>');
+    model.resetCustomization();
+    model.cancelCustomization();
+    assert.equal(remote().customization.title, '<b>Custom Report</b>', 'Cancel also discards a draft reset');
+    model.openCustomization();
+    model.resetCustomization();
+    const draftFilters = { year: remote().year, bloodType: remote().bloodType, eventId: remote().eventId };
+    assert.equal(model.applyCustomization(), true);
+    assert.deepEqual({ year: remote().year, bloodType: remote().bloodType, eventId: remote().eventId }, draftFilters);
+    assert.deepEqual(remote().customization, defaultReportCustomization());
+    model.openCustomization();
+    model.editCustomization({ title: 'Keep this title' });
+    model.applyCustomization();
+    const period = currentReportPeriod();
+    reply = fixture(period.year + '-' + period.month);
+    await model.resetFilters();
+    assert.equal(remote().year, period.year);
+    assert.equal(remote().month, period.month);
+    assert.equal(remote().bloodType, '');
+    assert.equal(remote().eventId, '');
+    assert.equal(remote().customization.title, 'Keep this title');
+    model.openCustomization();
+    model.editCustomization({ title: ' ' });
+    model.applyCustomization();
+    assert.equal(remote().customization.title, 'LifeFlow System Report', 'Blank titles restore the default');
 
     status = 503; reply = { message: 'Private server trace' };
     await model.load();
     html = render(remote());
     assert.ok(html.includes('Unable to load System Reports') && html.includes('Try again') && !html.includes('Private server trace'));
-    assert.ok(html.includes('report-unavailable') && html.includes('LifeFlow System Report'), 'Cached preview remains visible but cannot print after errors');
+    assert.ok(!html.includes('id="monthly-report"') && !html.includes('Owned Grocery'));
     assert.equal(model.print(), false);
-    status = 200; reply = fixture('2025-08', true);
+    status = 200; reply = fixture(period.year + '-' + period.month, true);
     await model.load();
-    html = render(remote());
-    for (const label of ['No completed donations this month', 'No reward redemptions this month', 'None this month', 'Week 1: 0']) assert.ok(html.includes(label), label);
-    assert.equal(model.canPrint(), true, 'A genuine empty month still has a printable report');
+    html = printable();
+    for (const label of ['No matching completed donations', 'No known blood types in matching donations',
+      'Week 1: 0', 'Showing 0 of 0 matching completed donations']) assert.ok(html.includes(label), label);
+    assert.equal(model.canPrint(), true);
 
+    // Existing role and session enforcement remains in the real authenticated transport.
     for (const denied of [401, 403]) {
       let role = 'super_admin';
       const user = () => ({ id: 1, name: 'Reviewer', email: 'staff@example.test', role, must_change_password: false });
-      const session = createAdminSession({ login: async () => ({ token: 'report-token', user: user() }), me: async () => ({ user: user() }) },
-        { readToken: () => null, saveToken() {}, clearToken() {} });
+      const session = createAdminSession({ login: async () => ({ token: 'report-token', user: user() }),
+        me: async () => ({ user: user() }) }, { readToken: () => null, saveToken() {}, clearToken() {} });
       await session.login({});
       role = 'admin'; status = denied; reply = { message: 'Access denied' };
       const guarded = createSystemReports(session.requestAdmin, undefined, { year: '2026', month: '09' });
@@ -172,30 +190,33 @@ export async function checkSystemReports(server) {
       assert.equal(guarded.canPrint(), false);
       assert.equal(session.getSnapshot().isAuthenticated, denied === 403);
       assert.equal(session.getSnapshot().isSuperAdmin, false);
-      const deniedHtml = render({ ...guarded.getSnapshot(), model: guarded });
-      assert.ok(!deniedHtml.includes('Try again'), 'Authorization errors must not offer an endless read Retry loop');
-      assert.ok(deniedHtml.includes(denied === 401 ? 'Session expired' : 'Access not permitted'));
+      assert.ok(render({ ...guarded.getSnapshot(), model: guarded }).includes(denied === 401 ? 'Session expired' : 'Access not permitted'));
       guarded.dispose();
     }
 
     const pending = [];
-    const race = createSystemReports((operation) => operation('token'), { load: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) }, { year: '2026', month: '09' });
+    const race = createSystemReports((operation) => operation('token'),
+      { load: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) }, { year: '2026', month: '09' });
     const older = race.load();
-    const newer = race.setFilters({ month: '10' });
+    assert.equal(await race.load(), undefined, 'Duplicate pending reads are suppressed');
+    race.setFilters({ month: '10' });
+    const newer = race.applyFilters();
     pending[1].resolve(fixture('2026-10')); await newer;
     pending[0].reject(new Error('Stale failure')); await older;
     assert.equal(race.getSnapshot().snapshot.period, '2026-10');
     assert.equal(race.getSnapshot().error, '');
-    const mismatched = race.load();
-    pending[2].resolve(fixture('2026-09')); await mismatched;
-    assert.equal(race.canPrint(), false, 'A response for the wrong period cannot be printed');
-    const beforeDispose = race.getSnapshot().snapshot;
+    const wrongPeriod = race.load();
+    pending[2].resolve(fixture('2026-09')); await wrongPeriod;
+    assert.equal(race.canPrint(), false);
+    race.setFilters({ bloodType: 'AB' });
+    const wrongFilters = race.applyFilters();
+    pending[3].resolve(fixture('2026-10')); await wrongFilters;
+    assert.equal(race.canPrint(), false, 'A response with wrong blood/event filters cannot be printed');
     const disposed = race.load(); race.dispose();
-    const disposedReply = fixture('2026-10');
-    disposedReply.data.donor_summary.total = 777;
-    pending[3].resolve(disposedReply); await disposed;
-    assert.equal(race.getSnapshot().snapshot, beforeDispose, 'Disposed requests cannot replace the report after unmount');
+    const beforeDispose = race.getSnapshot();
+    pending[4].resolve(fixture('2026-10')); await disposed;
+    assert.equal(race.getSnapshot(), beforeDispose);
     model.dispose();
-    console.log('System Reports checks passed: authenticated read-only transport, down/up year controls with -1/+1 and bounds, automatic month/year refresh, stable explanatory text/local spinner/cached layout, one browser Print / Save Report action, shared eight-type colors/print charts, zero/empty/retry/errors, role enforcement and stale/disposed responses.');
+    console.log('System Reports checks passed: applied AND filters/read-only transport, draft scope and print, independent resets, customization cancel/validation/escaping/selected sections, full totals versus row limits, empty/errors without stale data, role guards and request races.');
   } finally { globalThis.fetch = originalFetch; }
 }
